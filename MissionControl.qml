@@ -49,7 +49,7 @@ Item {
 
   // Overlay entries live in shell.json, outside the plugin checkout.
   property bool useGrid: false
-  property bool fixedOrder: false
+  property string windowOrder: "recent"
   FileView {
     id: shellConfig
     path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy/shell.json"
@@ -61,7 +61,7 @@ Item {
         const entries = JSON.parse(shellConfig.text()).plugins;
         const entry = Array.isArray(entries) && entries.find(p => p && p.id === "io.github.andyweiboan.missioncontrol");
         root.useGrid = !!entry && entry.windowLayout === "grid";
-        root.fixedOrder = root.useGrid && entry.windowOrder === "fixed";
+        root.windowOrder = root.useGrid && typeof entry.windowOrder === "string" ? entry.windowOrder : "recent";
       } catch (e) {
         // Keep the last good value while the file is being written.
         console.warn("Mission Control: could not read window settings");
@@ -74,7 +74,7 @@ Item {
   property var gridOrders: ({})
   readonly property var gridMembers: {
     const members = {};
-    if (root.fixedOrder) {
+    if (root.windowOrder === "fixed") {
       for (const ws of Hyprland.workspaces.values) {
         if (ws.id >= 0 && ws.toplevels)
           members[ws.id] = ws.toplevels.values.map(t => t.address);
@@ -1028,8 +1028,8 @@ Item {
         return out;
       }
 
-      readonly property var windows: {
-        if (!root.fixedOrder || !panel.currentDesktop)
+      readonly property var orderedWindows: {
+        if (root.windowOrder !== "fixed" || !panel.currentDesktop)
           return panel.recentWindows;
         const order = root.gridOrders[panel.currentDesktop.id] || [];
         return WindowGrid.orderedWindows(order, panel.recentWindows);
@@ -1161,20 +1161,29 @@ Item {
       readonly property int iconSize: Math.max(18, Math.round(panel.screenW * 0.023))
       readonly property int titleSize: Math.max(10, Math.round(panel.screenW * 0.0085))
 
-      readonly property var gridRects: {
-        if (!root.useGrid || !root.shown || panel.windows.length < 2)
-          return [];
-        const sizes = [];
-        for (const t of panel.windows) {
+      // Use one layout for both delegates and hit targets, so that sizing,
+      // arrow navigation and activation agree after a position change.
+      readonly property var grid: {
+        if (!root.useGrid || !root.shown || panel.orderedWindows.length < 2)
+          return null;
+        const items = [];
+        for (const t of panel.orderedWindows) {
           const o = t.lastIpcObject;
           if (!o || !o.size || !(o.size[0] > 0 && o.size[1] > 0))
-            return [];
-          sizes.push({ w: o.size[0], h: o.size[1] + root.hyprbarsHeight });
+            return null;
+          const at = o.at || [0, 0];
+          items.push({ window: t, address: t.address,
+                       cx: at[0] + o.size[0] / 2, cy: at[1] + o.size[1] / 2,
+                       w: o.size[0], h: o.size[1] + root.hyprbarsHeight });
         }
-        return WindowGrid.arrange(sizes, {
+        return WindowGrid.layout(items, {
           x: exposeAreaX, y: exposeAreaY, w: exposeAreaW, h: exposeAreaH
-        }, Math.max(12, titleSize * 1.5), iconSize / 2 + titleSize * 2);
+        }, Math.max(12, titleSize * 1.5), iconSize / 2 + titleSize * 2,
+           root.windowOrder === "position");
       }
+      readonly property var windows: panel.grid && root.windowOrder === "position"
+                                     ? panel.grid.items.map(item => item.window) : panel.orderedWindows
+      readonly property var gridRects: panel.grid ? panel.grid.rects : []
 
       // --- dragging a window onto another desktop ----------------------------
       // index into panel.windows while a drag is in flight, -1 otherwise.

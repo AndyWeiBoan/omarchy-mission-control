@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../WindowGrid.js'), 'utf8');
-const arrange = vm.runInNewContext(source + '\narrange');
+const layout = vm.runInNewContext(source + '\nlayout');
+const arrange = (...args) => layout(...args).rects;
 const wide = { x: 22, y: 170, w: 1492, h: 680 };
 const size = { w: 980, h: 650 };
 
@@ -79,4 +80,27 @@ test('append arrivals, close gaps and forget removed workspaces', () => {
 test('temporarily missing previews and late membership updates keep live windows visible', () => {
   const windows = [{ address: 'new' }, { address: 'b' }];
   assert.deepEqual(orderedWindows(['a', 'b'], windows), [windows[1], windows[0]]);
+});
+
+test('position follows horizontal movement, independent of focus and small vertical offsets', () => {
+  const a = { w: 1100, h: 800, address: 'a', cx: 610, cy: 500 };
+  const b = { w: 980, h: 850, address: 'b', cx: 980, cy: 490 };
+  for (const items of [[a, b], [b, a]]) {
+    const grid = layout(items, wide, 20, 44, true);
+    assert.equal(grid.items[0], a);
+    assert.ok(grid.rects[0].x < grid.rects[1].x);
+    assert.ok(Math.abs(grid.rects[0].w / grid.rects[0].h - a.w / a.h) < 1e-6);
+  }
+  a.cx = 1230;
+  assert.equal(layout([a, b], wide, 20, 44, true).items[0], b);
+  assert.equal(layout([a, b], wide, 20, 44, false).items[0], a);
+});
+
+test('position sorts rows, portrait monitors and identical centres deterministically', () => {
+  const item = (address, cx, cy) => ({ ...size, address, cx, cy });
+  const windows = [item('d', 450, 80), item('c', 450, 80), item('b', 10, -10), item('a', -500, 0)];
+  const grid = layout(windows, { ...wide, w: 1000 }, 20, 44, true);
+  assert.equal(grid.items.map(t => t.address).join(''), 'abcd');
+  const portrait = layout(windows.slice(2), { ...wide, w: 680, h: 1492 }, 20, 44, true);
+  assert.equal(portrait.items[0].address, 'b');
 });

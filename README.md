@@ -68,7 +68,23 @@ default. Changes are picked up without restarting the shell.
 
 ### Grid order
 
-The grid puts the most recently focused window first by default. Add
+The grid puts the most recently focused window first by default. To follow
+the actual positions instead, use:
+
+```json
+{
+  "id": "io.github.andyweiboan.missioncontrol",
+  "windowLayout": "grid",
+  "windowOrder": "position"
+}
+```
+
+Each time the overview opens, window centres determine the rows from top
+to bottom and the order within each row from left to right. Coincident
+centres use the window address as a tie-breaker. Moving a window can change
+its place. Focusing it alone does not.
+
+For a stable order independent of movement, add
 `"windowOrder": "fixed"` alongside `"windowLayout": "grid"` to keep each
 workspace in a stable order. The initial order comes from Hyprland's window
 list. New windows and windows moved in go to the end. Closing a window

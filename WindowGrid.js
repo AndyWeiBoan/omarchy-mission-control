@@ -1,12 +1,11 @@
-// Rectangles are local to one monitor, in the same order as panel.windows.
-// Try every column count and keep the one showing the most preview area.
-// Include the title bar in each input size and reserve space below for labels.
-function arrange(sizes, area, gap, label) {
-  const n = sizes.length;
+// Pick a column count by maximising total preview area, without upscaling.
+// Sizes include title bars. Reserve space below each preview for its label.
+function layout(items, area, gap, label, byPosition) {
+  const n = items.length;
   if (n < 2 || area.w <= 0 || area.h <= 0)
-    return [];
+    return { items, rects: [] };
 
-  let best = [];
+  let best = null;
   let bestArea = 0;
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
@@ -14,29 +13,50 @@ function arrange(sizes, area, gap, label) {
     const cellH = (area.h - (rows - 1) * gap) / rows - label;
     if (cellW <= 0 || cellH <= 0)
       continue;
-
     let score = 0;
-    const rects = [];
-    for (let i = 0; i < n; i++) {
-      const row = Math.floor(i / cols);
-      const count = Math.min(cols, n - row * cols);
-      const size = sizes[i];
-      const scale = Math.min(1, cellW / size.w, cellH / size.h);
-      const w = size.w * scale;
-      const h = size.h * scale;
-      // Centre incomplete rows, keeping the same pitch as full rows.
-      const x = area.x + ((cols - count) / 2 + i % cols) * (cellW + gap);
-      const y = area.y + row * (cellH + label + gap);
-      rects.push({ x: x + (cellW - w) / 2, y: y + (cellH - h) / 2,
-                   w: w, h: h, labelWidth: cellW });
-      score += w * h;
+    for (const item of items) {
+      const scale = Math.min(1, cellW / item.w, cellH / item.h);
+      score += (item.w * scale) * (item.h * scale);
     }
     if (score > bestArea) {
       bestArea = score;
-      best = rects;
+      best = { cols, cellW, cellH };
     }
   }
-  return best;
+  if (!best)
+    return { items, rects: [] };
+
+  const { cols, cellW, cellH } = best;
+  if (byPosition)
+    items = positionOrder(items, cols);
+
+  const rects = items.map((item, i) => {
+    const row = Math.floor(i / cols);
+    const count = Math.min(cols, n - row * cols);
+    const scale = Math.min(1, cellW / item.w, cellH / item.h);
+    const w = item.w * scale;
+    const h = item.h * scale;
+    // Centre incomplete rows at the same pitch as full rows.
+    const x = area.x + ((cols - count) / 2 + i % cols) * (cellW + gap);
+    const y = area.y + row * (cellH + label + gap);
+    return { x: x + (cellW - w) / 2, y: y + (cellH - h) / 2,
+             w, h, labelWidth: cellW };
+  });
+  return { items, rects };
+}
+
+// Partition by vertical centre, then read each row left to right. Break
+// coincident centres by address so focus history cannot reorder them.
+function positionOrder(items, cols) {
+  const tie = (a, b) => a.address < b.address ? -1 : a.address > b.address ? 1 : 0;
+  const sorted = items.slice().sort((a, b) => a.cy - b.cy || a.cx - b.cx || tie(a, b));
+  const result = [];
+  for (let i = 0; i < sorted.length; i += cols) {
+    const row = sorted.slice(i, i + cols);
+    row.sort((a, b) => a.cx - b.cx || a.cy - b.cy || tie(a, b));
+    result.push(...row);
+  }
+  return result;
 }
 
 // Each workspace keeps its surviving windows in place, then appends arrivals.
