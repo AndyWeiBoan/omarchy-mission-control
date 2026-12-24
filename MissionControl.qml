@@ -754,12 +754,18 @@ Item {
                   "movetoworkspacesilent " + ws + ",address:" + addr);
   }
 
-  function focusWindow(address) {
-    const addr = root.safeAddress(address);
+  function focusWindow(toplevel) {
+    const addr = root.safeAddress(toplevel.address);
     if (addr === "")
       return;
-    root.dispatch("hl.dsp.focus({ window = \"address:" + addr + "\" })",
-                  "focuswindow address:" + addr);
+    const selector = "address:" + addr;
+    root.dispatch('hl.dsp.focus({ window = "' + selector + '" })',
+                  "focuswindow " + selector);
+    // Focus alone can leave a floating window behind another one. When the
+    // overlay releases the pointer, the covering window gets focus back.
+    if (toplevel.lastIpcObject && toplevel.lastIpcObject.floating)
+      root.dispatch('hl.dsp.window.alter_zorder({ mode = "top", window = "' + selector + '" })',
+                    "alterzorder top," + selector);
     hideSoon.start();
   }
 
@@ -1539,7 +1545,7 @@ Item {
 
       function activateSelection() {
         if (panel.selected >= 0 && panel.selected < panel.windows.length)
-          root.focusWindow(String(panel.windows[panel.selected].address));
+          root.focusWindow(panel.windows[panel.selected]);
         else
           root.dismiss();
       }
@@ -2628,7 +2634,7 @@ Item {
             }
 
             TapHandler {
-              onTapped: root.focusWindow(String(win.modelData.address))
+              onTapped: root.focusWindow(win.modelData)
             }
 
             // Drag a window onto a desktop in the strip to move it there.
