@@ -5,7 +5,7 @@ A macOS-style workspace overview for [Omarchy](https://omarchy.org), as a shell 
 ![Mission Control: a frosted strip of five desktop thumbnails across the top, the third hovered and showing its close badge, a grey + at the right-hand end, and the current desktop's window shrunk out beneath](screenshot.png)
 
 A frosted strip of live desktop thumbnails across the top, and underneath it the
-current desktop's windows shrunk out so none overlaps, each with its app icon and
+current desktop's windows scaled down, each with its app icon and
 title.
 
 - Click a window to jump to it, or a desktop to switch to it.
@@ -46,6 +46,46 @@ For the legacy (non-Lua) Hyprland config format, see [`install/bindings.conf`](i
 
 Touchpad gestures are optional and live in [`install/gestures.lua`](install/gestures.lua):
 three- or four-finger swipe up to open, swipe down to close.
+
+## Window layout
+
+By default, previews keep their desktop positions, so floating windows can
+overlap. To spread them out, add `windowLayout` to the **existing** Mission
+Control entry in the `plugins` array of `~/.config/omarchy/shell.json`:
+
+```json
+{
+  "id": "io.github.andyweiboan.missioncontrol",
+  "windowLayout": "grid"
+}
+```
+
+The grid fits each monitor independently, preserves aspect ratios and centres
+the last row. It only changes previews of the current workspace when there are
+at least two windows. The desktop strip and actual window positions stay the
+same. Set `windowLayout` to `"desktop"` or remove the field to restore the
+default. Changes are picked up without restarting the shell.
+
+### Grid order
+
+The grid puts the most recently focused window first by default. To follow
+the actual positions instead, use:
+
+```json
+{
+  "id": "io.github.andyweiboan.missioncontrol",
+  "windowLayout": "grid",
+  "windowOrder": "position"
+}
+```
+
+Each time the overview opens, window centres determine the rows from top
+to bottom and the order within each row from left to right. Coincident
+centres use the window address as a tie-breaker. Moving a window can change
+its place. Focusing it alone does not.
+
+Remove `windowOrder` or set it to `"recent"` to restore focus order.
+Keyboard selection starts on the most recently focused window in either mode.
 
 ## Removal
 
