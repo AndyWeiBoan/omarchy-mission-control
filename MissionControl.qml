@@ -35,6 +35,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import "AnimationTiming.js" as AnimationTiming
 import qs.Commons
 
 Item {
@@ -45,6 +46,28 @@ Item {
   property var shell: null
   property var manifest: null
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
+
+  // Snapshot the latest settings on open. Reloading shell.json during a
+  // close must not restart a QML timer or change a transition in flight.
+  property var nextTiming: AnimationTiming.timing(null)
+  property var timing: nextTiming
+  FileView {
+    id: shellConfig
+    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy/shell.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try {
+        const entries = JSON.parse(shellConfig.text()).plugins;
+        const entry = Array.isArray(entries) && entries.find(p => p && p.id === "io.github.andyweiboan.missioncontrol");
+        root.nextTiming = AnimationTiming.timing(entry);
+      } catch (e) {
+        // Keep the last good settings during a partial write.
+        console.warn("Mission Control: could not read animation settings");
+      }
+    }
+  }
 
   // What the user last asked for, as opposed to what is currently on screen.
   // The shell reads this to decide what `toggle` means, and it has to be the
@@ -225,9 +248,12 @@ Item {
   // One frame of delay puts the change back after the item exists and is
   // parked above the screen edge, which is what the Behavior needs.
   onExpandedChanged: {
-    if (root.expanded)
-      deployStrip.restart();
-    else {
+    if (root.expanded) {
+      if (root.openDuration === 0)
+        root.stripDeployed = true;
+      else
+        deployStrip.restart();
+    } else {
       deployStrip.stop();
       root.stripDeployed = false;
     }
@@ -371,8 +397,8 @@ Item {
   // 曲線形狀沒有跟著改：四次自由擬合的控制點 x1 從 0.15 到 0.83，
   // ~11 個取樣點定不住形狀，只定得住時長。OutCubic / InCubic 維持原樣。
   // 推導見 themes/macos-light/provenance/macos-animations.md 第 3 節。
-  readonly property int openDuration: 231
-  readonly property int closeDuration: 278
+  readonly property int openDuration: root.timing.open
+  readonly property int closeDuration: root.timing.close
 
   // The strip runs at the SAME rate as the windows: one ratio, set to 1.
   //
@@ -397,22 +423,23 @@ Item {
   readonly property int stripOpenDuration: Math.round(root.openDuration * root.stripTimeRatio)
   readonly property int stripCloseDuration: Math.round(root.closeDuration * root.stripTimeRatio)
 
-  // The crossfade to the real desktop. It begins 60ms before the windows are
-  // home and runs past them, which is the "atmosphere outlives the content"
-  // rule above.
-  readonly property int fadeDuration: 160
+  readonly property int fadeDuration: root.timing.fade
+  readonly property int labelDuration: Math.min(140, root.fadeDuration)
 
   // Everything the open does once the desktop underneath is settled. Split out
   // of setShown because a flattened workspace reaches it one timer later.
   function reallyShow() {
     root.contentVisible = true;
+    if (root.openDuration === 0)
+      root.expanded = true;
     root.shown = true;
     settleStripSoon.restart();
     // The shrink is started by the window itself, once its surface is actually
     // up -- see onBackingWindowVisibleChanged below. This is only a backstop so
     // the overview can never sit there showing full-size windows if that signal
     // does not arrive.
-    expandFallback.start();
+    if (!root.expanded)
+      expandFallback.start();
   }
 
   // Long enough for three socket round trips to land. This plugin stays
@@ -467,6 +494,8 @@ Item {
       // nothing while it finishes collapsing.
       collapseThenHide.stop();
       fadeOutSoon.stop();
+      if (!root.shown)
+        root.timing = root.nextTiming;
       root.contentVisible = true;
       if (root.shown) {
         root.expanded = true;
@@ -533,8 +562,14 @@ Item {
       root.restoreWorkspaceLayout();
       root.expanded = false;
       expandFallback.stop();
-      fadeOutSoon.restart();
-      collapseThenHide.restart();
+      if (root.timing.fadeDelay === 0)
+        root.contentVisible = false;
+      else
+        fadeOutSoon.restart();
+      if (root.timing.hideDelay === 0)
+        root.shown = false;
+      else
+        collapseThenHide.restart();
     }
   }
 
@@ -779,13 +814,13 @@ Item {
   // over the tail of the movement rather than after it.
   Timer {
     id: fadeOutSoon
-    interval: Math.max(0, root.closeDuration - 60)
+    interval: root.timing.fadeDelay
     onTriggered: if (!root.opened) root.contentVisible = false
   }
 
   Timer {
     id: collapseThenHide
-    interval: root.closeDuration - 60 + root.fadeDuration
+    interval: root.timing.hideDelay
     onTriggered: {
       if (root.opened)
         return;
@@ -909,7 +944,7 @@ Item {
       // desktop -- is painted at least once and the animation has somewhere to
       // come from.
       onBackingWindowVisibleChanged: {
-        if (backingWindowVisible && root.opened)
+        if (backingWindowVisible && root.opened && !root.expanded)
           firstFrame.start();
         else
           firstFrame.stop();
@@ -2588,7 +2623,7 @@ Item {
               y: win.height - height / 2
               opacity: root.expanded ? 1 : 0
               Behavior on opacity {
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.labelDuration; easing.type: Easing.OutCubic }
               }
               source: root.iconFor(win.ipc["class"])
               sourceSize.width: panel.iconSize
@@ -2611,7 +2646,7 @@ Item {
               color: win.isSelected ? "#ffffff" : Qt.rgba(1, 1, 1, 0.78)
               opacity: root.expanded ? 1 : 0
               Behavior on opacity {
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: root.labelDuration; easing.type: Easing.OutCubic }
               }
               elide: Text.ElideRight
               maximumLineCount: 1
@@ -2679,7 +2714,7 @@ Item {
         Text {
           visible: panel.windows.length === 0
           opacity: root.expanded ? 1 : 0
-          Behavior on opacity { NumberAnimation { duration: 140 } }
+          Behavior on opacity { NumberAnimation { duration: root.labelDuration } }
           anchors.horizontalCenter: parent.horizontalCenter
           y: panel.exposeAreaY + panel.exposeAreaH * 0.42
           textFormat: Text.PlainText
