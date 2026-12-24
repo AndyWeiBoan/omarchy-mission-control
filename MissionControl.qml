@@ -49,6 +49,7 @@ Item {
 
   // Overlay entries live in shell.json, outside the plugin checkout.
   property bool useGrid: false
+  property bool fixedOrder: false
   FileView {
     id: shellConfig
     path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy/shell.json"
@@ -60,12 +61,28 @@ Item {
         const entries = JSON.parse(shellConfig.text()).plugins;
         const entry = Array.isArray(entries) && entries.find(p => p && p.id === "io.github.andyweiboan.missioncontrol");
         root.useGrid = !!entry && entry.windowLayout === "grid";
+        root.fixedOrder = root.useGrid && entry.windowOrder === "fixed";
       } catch (e) {
         // Keep the last good value while the file is being written.
-        console.warn("Mission Control: could not read windowLayout");
+        console.warn("Mission Control: could not read window settings");
       }
     }
   }
+
+  // Track membership even while hidden, so windows opened on another
+  // workspace have a place before we visit it. Keep only live addresses.
+  property var gridOrders: ({})
+  readonly property var gridMembers: {
+    const members = {};
+    if (root.fixedOrder) {
+      for (const ws of Hyprland.workspaces.values) {
+        if (ws.id >= 0 && ws.toplevels)
+          members[ws.id] = ws.toplevels.values.map(t => t.address);
+      }
+    }
+    return members;
+  }
+  onGridMembersChanged: root.gridOrders = WindowGrid.updateOrders(root.gridOrders, root.gridMembers)
 
   // What the user last asked for, as opposed to what is currently on screen.
   // The shell reads this to decide what `toggle` means, and it has to be the
@@ -994,10 +1011,8 @@ Item {
         return panel.desktops.length > 0 ? panel.desktops[0] : null;
       }
 
-      // Windows of the current desktop, most recently used first --
-      // focusHistoryID counts up from the window you were last in, so ascending
-      // order puts the one you are coming back to in the top-left.
-      readonly property var windows: {
+      // Keep focus history separate from the grid's visual order.
+      readonly property var recentWindows: {
         const out = [];
         if (!panel.currentDesktop)
           return out;
@@ -1011,6 +1026,13 @@ Item {
         }
         out.sort((a, b) => (a.lastIpcObject.focusHistoryID || 0) - (b.lastIpcObject.focusHistoryID || 0));
         return out;
+      }
+
+      readonly property var windows: {
+        if (!root.fixedOrder || !panel.currentDesktop)
+          return panel.recentWindows;
+        const order = root.gridOrders[panel.currentDesktop.id] || [];
+        return WindowGrid.orderedWindows(order, panel.recentWindows);
       }
 
       // --- geometry ---------------------------------------------------------
@@ -1560,11 +1582,8 @@ Item {
           panel.selected = (panel.selected + 1 + n) % n;
       }
 
-      // Landing on another desktop starts its selection over; without this the
-      // index left over from the previous desktop points at nothing. Index 0 is
-      // Hyprland's focused window -- panel.windows is sorted by focusHistoryID
-      // -- so the selection opens on the window you just left.
-      onWindowsChanged: panel.selected = panel.windows.length > 0 ? 0 : -1
+      // Start on the focused window even when its grid cell is not first.
+      onWindowsChanged: panel.selected = panel.windows.indexOf(panel.recentWindows[0])
 
       function activateSelection() {
         if (panel.selected >= 0 && panel.selected < panel.windows.length)

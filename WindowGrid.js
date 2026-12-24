@@ -38,3 +38,22 @@ function arrange(sizes, area, gap, label) {
   }
   return best;
 }
+
+// Each workspace keeps its surviving windows in place, then appends arrivals.
+function updateOrders(previous, members) {
+  const next = {};
+  for (const id of Object.keys(members)) {
+    const arrivals = new Set(members[id]);
+    const kept = (previous[id] || []).filter(address => arrivals.delete(address));
+    next[id] = kept.concat(Array.from(arrivals));
+  }
+  return next;
+}
+
+// Use the latest window objects. A new window can arrive before its workspace
+// list updates, so keep unranked windows visible at the end.
+function orderedWindows(order, windows) {
+  const rank = new Map(order.map((address, i) => [address, i]));
+  const position = w => rank.has(w.address) ? rank.get(w.address) : order.length;
+  return windows.slice().sort((a, b) => position(a) - position(b));
+}

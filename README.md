@@ -66,6 +66,18 @@ at least two windows. The desktop strip and actual window positions stay the
 same. Set `windowLayout` to `"desktop"` or remove the field to restore the
 default. Changes are picked up without restarting the shell.
 
+### Grid order
+
+The grid puts the most recently focused window first by default. Add
+`"windowOrder": "fixed"` alongside `"windowLayout": "grid"` to keep each
+workspace in a stable order. The initial order comes from Hyprland's window
+list. New windows and windows moved in go to the end. Closing a window
+closes the gap. The grid can still reflow when the number or size of windows
+changes. Keyboard selection starts on the most recently focused window.
+
+The order is held in memory until the plugin reloads or fixed ordering is
+disabled. Remove `windowOrder` or set it to `"recent"` to restore focus order.
+
 ## Removal
 
 ```bash
