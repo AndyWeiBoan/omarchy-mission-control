@@ -1,7 +1,7 @@
 // Mission Control -- a macOS-style workspace overview for Omarchy.
 //
 // A Spaces strip of live desktop thumbnails across the top, and underneath it
-// the current desktop's windows shrunk down so none overlaps, each with its app
+// the current desktop's windows in their original positions or a grid, each with its app
 // icon and title. Click a window to go to it, click a desktop to switch to it.
 //
 // The open is two-phase, and that is the whole trick behind the macOS feel: the
@@ -36,6 +36,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.Commons
+import "WindowGrid.js" as WindowGrid
 
 Item {
   id: root
@@ -45,6 +46,26 @@ Item {
   property var shell: null
   property var manifest: null
   property string omarchyPath: Quickshell.env("OMARCHY_PATH")
+
+  // Overlay entries live in shell.json, outside the plugin checkout.
+  property bool useGrid: false
+  FileView {
+    id: shellConfig
+    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy/shell.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try {
+        const entries = JSON.parse(shellConfig.text()).plugins;
+        const entry = Array.isArray(entries) && entries.find(p => p && p.id === "io.github.andyweiboan.missioncontrol");
+        root.useGrid = !!entry && entry.windowLayout === "grid";
+      } catch (e) {
+        // Keep the last good value while the file is being written.
+        console.warn("Mission Control: could not read windowLayout");
+      }
+    }
+  }
 
   // What the user last asked for, as opposed to what is currently on screen.
   // The shell reads this to decide what `toggle` means, and it has to be the
@@ -1045,18 +1066,8 @@ Item {
       readonly property real stripTileH: stripH - stripLabelBand - stripPad * 2
       readonly property real stripTileW: stripTileH * panel.screenW / panel.screenH
 
-      // The exposé is NOT a grid of equal cells. macOS shrinks the whole
-      // desktop by one factor and leaves every window where it actually is, at
-      // its real relative size -- that is what makes it read as "your desktop,
-      // smaller" instead of "a gallery of windows". Packing windows into equal
-      // cells blew small windows up to the size of big ones and put everything
-      // in the wrong place.
-      //
-      // Spreading overlapping windows apart, which macOS also does, is not
-      // needed here: Hyprland tiles, so the windows on a workspace already do
-      // not overlap. Floating ones can, and are left overlapping on purpose --
-      // that is where they are.
-      //
+      // The default layout preserves the relative positions and sizes of
+      // windows, including overlaps. The optional grid only changes targets.
       // The margins are measured off a real Mission Control screenshot: a gap
       // under the Spaces strip of ~5.8% of the screen, ~10% left at the bottom
       // (macOS keeps the dock clear down there, and so do we), and a hair of
@@ -1127,6 +1138,21 @@ Item {
       // the screen width in the macOS shot.
       readonly property int iconSize: Math.max(18, Math.round(panel.screenW * 0.023))
       readonly property int titleSize: Math.max(10, Math.round(panel.screenW * 0.0085))
+
+      readonly property var gridRects: {
+        if (!root.useGrid || !root.shown || panel.windows.length < 2)
+          return [];
+        const sizes = [];
+        for (const t of panel.windows) {
+          const o = t.lastIpcObject;
+          if (!o || !o.size || !(o.size[0] > 0 && o.size[1] > 0))
+            return [];
+          sizes.push({ w: o.size[0], h: o.size[1] + root.hyprbarsHeight });
+        }
+        return WindowGrid.arrange(sizes, {
+          x: exposeAreaX, y: exposeAreaY, w: exposeAreaW, h: exposeAreaH
+        }, Math.max(12, titleSize * 1.5), iconSize / 2 + titleSize * 2);
+      }
 
       // --- dragging a window onto another desktop ----------------------------
       // index into panel.windows while a drag is in flight, -1 otherwise.
@@ -1227,8 +1253,11 @@ Item {
       // that direction rather than stepping through a grid. Distance is
       // weighted so a window that is roughly in line wins over one that is
       // nearer but far off to the side.
-      function centreOf(t) {
-        const o = t.lastIpcObject;
+      function centreOf(index) {
+        const rect = panel.gridRects[index];
+        if (rect)
+          return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+        const o = panel.windows[index].lastIpcObject;
         if (!o || !o.at || !o.size)
           return { x: 0, y: 0 };
         return { x: o.at[0] + o.size[0] / 2, y: o.at[1] + o.size[1] / 2 };
@@ -1242,7 +1271,7 @@ Item {
           panel.selected = 0;
           return;
         }
-        const from = panel.centreOf(panel.windows[panel.selected]);
+        const from = panel.centreOf(panel.selected);
         let best = -1;
         let bestCost = Infinity;
         // Did any window lie along this axis at all, in either direction? A
@@ -1252,7 +1281,7 @@ Item {
         for (let i = 0; i < n; i++) {
           if (i === panel.selected)
             continue;
-          const to = panel.centreOf(panel.windows[i]);
+          const to = panel.centreOf(i);
           const along = (to.x - from.x) * dx + (to.y - from.y) * dy;
           if (Math.abs(along) > 1)
             axisLive = true;
@@ -1293,8 +1322,8 @@ Item {
         for (let i = 0; i < panel.windows.length; i++)
           out.push(i);
         out.sort((a, b) => {
-          const ca = panel.centreOf(panel.windows[a]);
-          const cb = panel.centreOf(panel.windows[b]);
+          const ca = panel.centreOf(a);
+          const cb = panel.centreOf(b);
           return (ca.x - cb.x) || (ca.y - cb.y);
         });
         return out;
@@ -2246,8 +2275,7 @@ Item {
             // it reads as the desktop shrinking rather than a new screen
             // appearing.
             //
-            // "target" is its place in the overview: the same position and size
-            // scaled by the one factor every window shares.
+            // "target" is its place in the overview, in either layout.
             // Screen-relative: what Hyprland reports, minus this monitor's
             // origin. The overview layout is built in this space.
             // Guarded for the same reason as the strip thumbnails above:
@@ -2266,10 +2294,11 @@ Item {
             readonly property real realY: screenY - barH
             readonly property real realW: size[0]
             readonly property real realH: size[1] + barH
-            readonly property real targetX: panel.originX + screenX * panel.shrink
-            readonly property real targetY: panel.originY + (screenY - barH) * panel.shrink
-            readonly property real targetW: realW * panel.shrink
-            readonly property real targetH: realH * panel.shrink
+            readonly property var gridRect: panel.gridRects[win.index] || null
+            readonly property real targetX: gridRect ? gridRect.x : panel.originX + screenX * panel.shrink
+            readonly property real targetY: gridRect ? gridRect.y : panel.originY + (screenY - barH) * panel.shrink
+            readonly property real targetW: gridRect ? gridRect.w : realW * panel.shrink
+            readonly property real targetH: gridRect ? gridRect.h : realH * panel.shrink
 
             // The drag offset is added on top of the layout rather than
             // replacing it, so letting go simply drops it back to zero and the
@@ -2599,7 +2628,7 @@ Item {
             }
 
             Text {
-              width: Math.max(win.width, panel.screenW * 0.16)
+              width: win.gridRect ? win.gridRect.labelWidth : Math.max(win.width, panel.screenW * 0.16)
               x: (win.width - width) / 2
               y: appIcon.y + appIcon.height + Math.round(panel.titleSize * 0.5)
               horizontalAlignment: Text.AlignHCenter
