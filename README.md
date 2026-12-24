@@ -47,6 +47,34 @@ For the legacy (non-Lua) Hyprland config format, see [`install/bindings.conf`](i
 Touchpad gestures are optional and live in [`install/gestures.lua`](install/gestures.lua):
 three- or four-finger swipe up to open, swipe down to close.
 
+## Animation timing
+
+To change the overview transitions, edit the existing Mission Control entry
+in the `plugins` array of `~/.config/omarchy/shell.json`. For example:
+
+```json
+{
+  "id": "io.github.andyweiboan.missioncontrol",
+  "openDuration": 100,
+  "closeDuration": 95,
+  "fadeDuration": 60
+}
+```
+
+| Setting | Default | Controls |
+| --- | ---: | --- |
+| `openDuration` | 231 ms | Window and workspace strip movement on entry |
+| `closeDuration` | 278 ms | Window and workspace strip movement on exit |
+| `fadeDuration` | 160 ms | Overlay fade in and out, with label fades capped at 140 ms |
+
+Use whole milliseconds from 0 to 10000. Missing or invalid values use the
+corresponding default. Changes apply the next time you open the overview,
+without restarting the shell. The strip uses 85% of the movement duration.
+On exit, up to 60 ms of the fade overlaps the movement.
+
+Set all three values to `0` to skip the opening and closing transitions.
+Hover effects, dragging and the time needed to capture previews are unaffected.
+
 ## Removal
 
 ```bash
