@@ -54,32 +54,14 @@ test('mixed sizes stay in bounds and separate, including icon and title space', 
   }
 });
 
-const { updateOrders, orderedWindows } = vm.runInNewContext(source + '\n({ updateOrders, orderedWindows })');
-
-test('focus changes leave the grid stable without changing keyboard focus order', () => {
-  const first = updateOrders({}, { 2: ['a', 'b'] });
-  const next = updateOrders(first, { 2: ['b', 'a'] });
-  const recent = [{ address: 'b' }, { address: 'a' }];
-  const grid = orderedWindows(next[2], recent);
-  assert.equal(grid.indexOf(recent[0]), 1);
-  assert.equal(recent[0].address, 'b');
-  assert.equal(grid[0], recent[1]);
-});
-
-test('append arrivals, close gaps and forget removed workspaces', () => {
-  const first = updateOrders({}, { 1: ['a', 'b', 'c'], 2: ['d'], 3: ['e'] });
-  const next = updateOrders(first, { 1: ['f', 'c', 'a'], 2: ['b', 'd'] });
-  assert.deepEqual([...next[1]], ['a', 'c', 'f']);
-  assert.deepEqual([...next[2]], ['d', 'b']);
-  assert.equal(next[3], undefined);
-  const back = updateOrders(next, { 1: ['b', 'a', 'f', 'c'], 2: [] });
-  assert.deepEqual([...back[1]], ['a', 'c', 'f', 'b']);
-  assert.equal(back[2].length, 0);
-});
-
-test('temporarily missing previews and late membership updates keep live windows visible', () => {
-  const windows = [{ address: 'new' }, { address: 'b' }];
-  assert.deepEqual(orderedWindows(['a', 'b'], windows), [windows[1], windows[0]]);
+test('default order follows the supplied focus history', () => {
+  const left = { ...size, cx: 100, cy: 300, address: 'a' };
+  const right = { ...size, cx: 900, cy: 300, address: 'b' };
+  for (const recent of [[right, left], [left, right]]) {
+    const grid = layout(recent, wide, 20, 44);
+    assert.equal(grid.items[0], recent[0]);
+    assert.ok(grid.rects[0].x < grid.rects[1].x);
+  }
 });
 
 test('position follows horizontal movement, independent of focus and small vertical offsets', () => {

@@ -49,7 +49,7 @@ Item {
 
   // Overlay entries live in shell.json, outside the plugin checkout.
   property bool useGrid: false
-  property string windowOrder: "recent"
+  property bool orderByPosition: false
   FileView {
     id: shellConfig
     path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy/shell.json"
@@ -61,28 +61,13 @@ Item {
         const entries = JSON.parse(shellConfig.text()).plugins;
         const entry = Array.isArray(entries) && entries.find(p => p && p.id === "io.github.andyweiboan.missioncontrol");
         root.useGrid = !!entry && entry.windowLayout === "grid";
-        root.windowOrder = root.useGrid && typeof entry.windowOrder === "string" ? entry.windowOrder : "recent";
+        root.orderByPosition = root.useGrid && entry.windowOrder === "position";
       } catch (e) {
         // Keep the last good value while the file is being written.
         console.warn("Mission Control: could not read window settings");
       }
     }
   }
-
-  // Track membership even while hidden, so windows opened on another
-  // workspace have a place before we visit it. Keep only live addresses.
-  property var gridOrders: ({})
-  readonly property var gridMembers: {
-    const members = {};
-    if (root.windowOrder === "fixed") {
-      for (const ws of Hyprland.workspaces.values) {
-        if (ws.id >= 0 && ws.toplevels)
-          members[ws.id] = ws.toplevels.values.map(t => t.address);
-      }
-    }
-    return members;
-  }
-  onGridMembersChanged: root.gridOrders = WindowGrid.updateOrders(root.gridOrders, root.gridMembers)
 
   // What the user last asked for, as opposed to what is currently on screen.
   // The shell reads this to decide what `toggle` means, and it has to be the
@@ -1028,13 +1013,6 @@ Item {
         return out;
       }
 
-      readonly property var orderedWindows: {
-        if (root.windowOrder !== "fixed" || !panel.currentDesktop)
-          return panel.recentWindows;
-        const order = root.gridOrders[panel.currentDesktop.id] || [];
-        return WindowGrid.orderedWindows(order, panel.recentWindows);
-      }
-
       // --- geometry ---------------------------------------------------------
       // Proportions taken off a real Mission Control screenshot: the Spaces
       // strip is about a sixth of the screen, and the thumbnails in it about
@@ -1164,10 +1142,10 @@ Item {
       // Use one layout for both delegates and hit targets, so that sizing,
       // arrow navigation and activation agree after a position change.
       readonly property var grid: {
-        if (!root.useGrid || !root.shown || panel.orderedWindows.length < 2)
+        if (!root.useGrid || !root.shown || panel.recentWindows.length < 2)
           return null;
         const items = [];
-        for (const t of panel.orderedWindows) {
+        for (const t of panel.recentWindows) {
           const o = t.lastIpcObject;
           if (!o || !o.size || !(o.size[0] > 0 && o.size[1] > 0))
             return null;
@@ -1179,10 +1157,10 @@ Item {
         return WindowGrid.layout(items, {
           x: exposeAreaX, y: exposeAreaY, w: exposeAreaW, h: exposeAreaH
         }, Math.max(12, titleSize * 1.5), iconSize / 2 + titleSize * 2,
-           root.windowOrder === "position");
+           root.orderByPosition);
       }
-      readonly property var windows: panel.grid && root.windowOrder === "position"
-                                     ? panel.grid.items.map(item => item.window) : panel.orderedWindows
+      readonly property var windows: panel.grid && root.orderByPosition
+                                     ? panel.grid.items.map(item => item.window) : panel.recentWindows
       readonly property var gridRects: panel.grid ? panel.grid.rects : []
 
       // --- dragging a window onto another desktop ----------------------------

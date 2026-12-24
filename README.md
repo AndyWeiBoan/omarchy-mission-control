@@ -84,15 +84,8 @@ to bottom and the order within each row from left to right. Coincident
 centres use the window address as a tie-breaker. Moving a window can change
 its place. Focusing it alone does not.
 
-For a stable order independent of movement, add
-`"windowOrder": "fixed"` alongside `"windowLayout": "grid"` to keep each
-workspace in a stable order. The initial order comes from Hyprland's window
-list. New windows and windows moved in go to the end. Closing a window
-closes the gap. The grid can still reflow when the number or size of windows
-changes. Keyboard selection starts on the most recently focused window.
-
-The order is held in memory until the plugin reloads or fixed ordering is
-disabled. Remove `windowOrder` or set it to `"recent"` to restore focus order.
+Remove `windowOrder` or set it to `"recent"` to restore focus order.
+Keyboard selection starts on the most recently focused window in either mode.
 
 ## Removal
 
